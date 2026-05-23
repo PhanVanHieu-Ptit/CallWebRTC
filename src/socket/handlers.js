@@ -36,6 +36,8 @@ const {
 } = require("./events");
 
 const roomService = require("./roomService");
+const callTracker = require("./callTracker");
+const { notifyCallEvent } = require("./callHistoryNotifier");
 
 /**
  * Register all socket event handlers.
@@ -115,11 +117,14 @@ module.exports = (io, socket) => {
     socket.currentRoom = roomId;
 
     // Check if callee is online (any tab/device)
+<<<<<<< Updated upstream
     const calleeRoom = io.sockets.adapter.rooms.get(`user:${targetUserId}`);
     console.log(
       `[RTC] Routing to user:${targetUserId} — room members: ${calleeRoom ? [...calleeRoom].join(", ") : "NONE — user is offline or room missing"}`,
     );
 
+=======
+>>>>>>> Stashed changes
     if (!roomService.isOnline(targetUserId)) {
       socket.emit(CALL_ERROR, {
         code: "USER_OFFLINE",
@@ -128,6 +133,31 @@ module.exports = (io, socket) => {
       return;
     }
 
+<<<<<<< Updated upstream
+    const callType = payload.callType ?? "video";
+
+    // Track call state for history persistence
+    callTracker.track(roomId, {
+      callId: payload.callId ?? null,
+      callerId: userId,
+      targetUserId,
+      callType,
+    });
+
+    // If frontend did NOT go through the REST /calls/start endpoint, create the record now
+    if (!payload.callId) {
+      void notifyCallEvent("start", {
+        callerId: userId,
+        receiverId: targetUserId,
+        callType,
+        roomId,
+      }).then((result) => {
+        if (result?.callId) callTracker.setCallId(roomId, result.callId);
+      });
+    }
+
+=======
+>>>>>>> Stashed changes
     // Forward to ALL callee sockets (all tabs/devices) via personal room
     io.to(`user:${targetUserId}`).emit(INCOMING_CALL, {
       callId: payload.callId,
@@ -135,7 +165,7 @@ module.exports = (io, socket) => {
       callerName: callerName || userId,
       roomId,
       offer,
-      callType: payload.callType ?? "video",
+      callType,
     });
 
     // Auto-timeout: if callee doesn't answer within 30s, notify caller
@@ -150,12 +180,19 @@ module.exports = (io, socket) => {
           endedBy: "system",
           reason: "timeout",
         });
+
+        // Persist missed status
+        const callInfo = callTracker.get(roomId);
+        if (callInfo?.callId) {
+          void notifyCallEvent("miss", { callId: callInfo.callId });
+        }
+        callTracker.clear(roomId);
       }
     }, 30_000);
 
     // Clear timeout if callee joins the room (accepts)
     socket._callTimeout = timeout;
-  });
+  };);
 
   // ── Call acceptance ─────────────────────────────────────────────────────
   /**
@@ -182,9 +219,22 @@ module.exports = (io, socket) => {
     socket.join(roomId);
     socket.currentRoom = roomId;
 
+<<<<<<< Updated upstream
+    // Record start time and persist 'ongoing' status
+    callTracker.setStarted(roomId);
+    const acceptCallInfo = callTracker.get(roomId);
+    if (acceptCallInfo?.callId) {
+      void notifyCallEvent("accept", { callId: acceptCallInfo.callId, userId });
+    }
+
     // Forward answer to ALL caller sockets
     io.to(`user:${callerId}`).emit(CALL_ANSWERED, { answer });
 
+=======
+    // Forward answer to ALL caller sockets
+    io.to(`user:${callerId}`).emit(CALL_ANSWERED, { answer });
+
+>>>>>>> Stashed changes
     // Clear call timeout since callee answered
     for (const sid of roomService.getAllSocketIds(callerId)) {
       const callerSocket = io.sockets.sockets.get(sid);
@@ -193,7 +243,7 @@ module.exports = (io, socket) => {
         delete callerSocket._callTimeout;
       }
     }
-  });
+  };);
 
   // ── Call rejection ──────────────────────────────────────────────────────
   /**
@@ -207,9 +257,22 @@ module.exports = (io, socket) => {
 
     console.log(`[RTC] ${userId} → reject-call (caller: ${callerId})`);
 
+<<<<<<< Updated upstream
+    // Persist rejected status
+    const rejectCallInfo = callTracker.get(roomId);
+    if (rejectCallInfo?.callId) {
+      void notifyCallEvent("reject", { callId: rejectCallInfo.callId, userId });
+    }
+    callTracker.clear(roomId);
+
     // Notify ALL caller sockets
     io.to(`user:${callerId}`).emit(CALL_REJECTED, { reason: "declined" });
 
+=======
+    // Notify ALL caller sockets
+    io.to(`user:${callerId}`).emit(CALL_REJECTED, { reason: "declined" });
+
+>>>>>>> Stashed changes
     // Clear call timeout since callee responded
     for (const sid of roomService.getAllSocketIds(callerId)) {
       const callerSocket = io.sockets.sockets.get(sid);
@@ -218,7 +281,7 @@ module.exports = (io, socket) => {
         delete callerSocket._callTimeout;
       }
     }
-  });
+  };);
 
   // ── Call termination ────────────────────────────────────────────────────
   /**
@@ -231,6 +294,14 @@ module.exports = (io, socket) => {
     if (!roomId) return;
 
     console.log(`[RTC] ${userId} → end-call (room: ${roomId})`);
+
+    // Persist ended status with duration
+    const endCallInfo = callTracker.get(roomId);
+    if (endCallInfo?.callId) {
+      const duration = callTracker.durationSeconds(roomId);
+      void notifyCallEvent("end", { callId: endCallInfo.callId, endedBy: userId, duration });
+    }
+    callTracker.clear(roomId);
 
     // Notify all other participants in the room
     socket.to(roomId).emit(CALL_ENDED, { endedBy: userId });
@@ -289,6 +360,14 @@ module.exports = (io, socket) => {
     // Notify call room participants if user was in a room
     const roomId = socket.currentRoom;
     if (roomId) {
+      // Persist ended status caused by disconnect
+      const disconnectCallInfo = callTracker.get(roomId);
+      if (disconnectCallInfo?.callId) {
+        const duration = callTracker.durationSeconds(roomId);
+        void notifyCallEvent("end", { callId: disconnectCallInfo.callId, endedBy: userId, duration });
+      }
+      callTracker.clear(roomId);
+
       socket.to(roomId).emit(CALL_ENDED, { endedBy: userId });
       socket.to(roomId).emit(PEER_LEFT, { peerId: socket.id, userId });
     }
