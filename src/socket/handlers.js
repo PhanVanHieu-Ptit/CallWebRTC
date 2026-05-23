@@ -117,14 +117,6 @@ module.exports = (io, socket) => {
     socket.currentRoom = roomId;
 
     // Check if callee is online (any tab/device)
-<<<<<<< Updated upstream
-    const calleeRoom = io.sockets.adapter.rooms.get(`user:${targetUserId}`);
-    console.log(
-      `[RTC] Routing to user:${targetUserId} — room members: ${calleeRoom ? [...calleeRoom].join(", ") : "NONE — user is offline or room missing"}`,
-    );
-
-=======
->>>>>>> Stashed changes
     if (!roomService.isOnline(targetUserId)) {
       socket.emit(CALL_ERROR, {
         code: "USER_OFFLINE",
@@ -133,31 +125,6 @@ module.exports = (io, socket) => {
       return;
     }
 
-<<<<<<< Updated upstream
-    const callType = payload.callType ?? "video";
-
-    // Track call state for history persistence
-    callTracker.track(roomId, {
-      callId: payload.callId ?? null,
-      callerId: userId,
-      targetUserId,
-      callType,
-    });
-
-    // If frontend did NOT go through the REST /calls/start endpoint, create the record now
-    if (!payload.callId) {
-      void notifyCallEvent("start", {
-        callerId: userId,
-        receiverId: targetUserId,
-        callType,
-        roomId,
-      }).then((result) => {
-        if (result?.callId) callTracker.setCallId(roomId, result.callId);
-      });
-    }
-
-=======
->>>>>>> Stashed changes
     // Forward to ALL callee sockets (all tabs/devices) via personal room
     io.to(`user:${targetUserId}`).emit(INCOMING_CALL, {
       callId: payload.callId,
@@ -192,7 +159,7 @@ module.exports = (io, socket) => {
 
     // Clear timeout if callee joins the room (accepts)
     socket._callTimeout = timeout;
-  };);
+  });
 
   // ── Call acceptance ─────────────────────────────────────────────────────
   /**
@@ -219,22 +186,9 @@ module.exports = (io, socket) => {
     socket.join(roomId);
     socket.currentRoom = roomId;
 
-<<<<<<< Updated upstream
-    // Record start time and persist 'ongoing' status
-    callTracker.setStarted(roomId);
-    const acceptCallInfo = callTracker.get(roomId);
-    if (acceptCallInfo?.callId) {
-      void notifyCallEvent("accept", { callId: acceptCallInfo.callId, userId });
-    }
-
     // Forward answer to ALL caller sockets
     io.to(`user:${callerId}`).emit(CALL_ANSWERED, { answer });
 
-=======
-    // Forward answer to ALL caller sockets
-    io.to(`user:${callerId}`).emit(CALL_ANSWERED, { answer });
-
->>>>>>> Stashed changes
     // Clear call timeout since callee answered
     for (const sid of roomService.getAllSocketIds(callerId)) {
       const callerSocket = io.sockets.sockets.get(sid);
@@ -243,7 +197,7 @@ module.exports = (io, socket) => {
         delete callerSocket._callTimeout;
       }
     }
-  };);
+  });
 
   // ── Call rejection ──────────────────────────────────────────────────────
   /**
@@ -257,22 +211,9 @@ module.exports = (io, socket) => {
 
     console.log(`[RTC] ${userId} → reject-call (caller: ${callerId})`);
 
-<<<<<<< Updated upstream
-    // Persist rejected status
-    const rejectCallInfo = callTracker.get(roomId);
-    if (rejectCallInfo?.callId) {
-      void notifyCallEvent("reject", { callId: rejectCallInfo.callId, userId });
-    }
-    callTracker.clear(roomId);
-
     // Notify ALL caller sockets
     io.to(`user:${callerId}`).emit(CALL_REJECTED, { reason: "declined" });
 
-=======
-    // Notify ALL caller sockets
-    io.to(`user:${callerId}`).emit(CALL_REJECTED, { reason: "declined" });
-
->>>>>>> Stashed changes
     // Clear call timeout since callee responded
     for (const sid of roomService.getAllSocketIds(callerId)) {
       const callerSocket = io.sockets.sockets.get(sid);
@@ -281,7 +222,7 @@ module.exports = (io, socket) => {
         delete callerSocket._callTimeout;
       }
     }
-  };);
+  });
 
   // ── Call termination ────────────────────────────────────────────────────
   /**
