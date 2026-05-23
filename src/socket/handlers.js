@@ -36,6 +36,8 @@ const {
 } = require("./events");
 
 const roomService = require("./roomService");
+const callTracker = require("./callTracker");
+const { notifyCallEvent } = require("./callHistoryNotifier");
 
 /**
  * Register all socket event handlers.
@@ -115,11 +117,6 @@ module.exports = (io, socket) => {
     socket.currentRoom = roomId;
 
     // Check if callee is online (any tab/device)
-    const calleeRoom = io.sockets.adapter.rooms.get(`user:${targetUserId}`);
-    console.log(
-      `[RTC] Routing to user:${targetUserId} — room members: ${calleeRoom ? [...calleeRoom].join(", ") : "NONE — user is offline or room missing"}`,
-    );
-
     if (!roomService.isOnline(targetUserId)) {
       socket.emit(CALL_ERROR, {
         code: "USER_OFFLINE",
@@ -135,7 +132,7 @@ module.exports = (io, socket) => {
       callerName: callerName || userId,
       roomId,
       offer,
-      callType: payload.callType ?? "video",
+      callType,
     });
 
     // Auto-timeout: if callee doesn't answer within 30s, notify caller
@@ -150,6 +147,13 @@ module.exports = (io, socket) => {
           endedBy: "system",
           reason: "timeout",
         });
+
+        // Persist missed status
+        const callInfo = callTracker.get(roomId);
+        if (callInfo?.callId) {
+          void notifyCallEvent("miss", { callId: callInfo.callId });
+        }
+        callTracker.clear(roomId);
       }
     }, 30_000);
 
@@ -232,6 +236,14 @@ module.exports = (io, socket) => {
 
     console.log(`[RTC] ${userId} → end-call (room: ${roomId})`);
 
+    // Persist ended status with duration
+    const endCallInfo = callTracker.get(roomId);
+    if (endCallInfo?.callId) {
+      const duration = callTracker.durationSeconds(roomId);
+      void notifyCallEvent("end", { callId: endCallInfo.callId, endedBy: userId, duration });
+    }
+    callTracker.clear(roomId);
+
     // Notify all other participants in the room
     socket.to(roomId).emit(CALL_ENDED, { endedBy: userId });
 
@@ -289,6 +301,14 @@ module.exports = (io, socket) => {
     // Notify call room participants if user was in a room
     const roomId = socket.currentRoom;
     if (roomId) {
+      // Persist ended status caused by disconnect
+      const disconnectCallInfo = callTracker.get(roomId);
+      if (disconnectCallInfo?.callId) {
+        const duration = callTracker.durationSeconds(roomId);
+        void notifyCallEvent("end", { callId: disconnectCallInfo.callId, endedBy: userId, duration });
+      }
+      callTracker.clear(roomId);
+
       socket.to(roomId).emit(CALL_ENDED, { endedBy: userId });
       socket.to(roomId).emit(PEER_LEFT, { peerId: socket.id, userId });
     }
