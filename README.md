@@ -2,7 +2,6 @@
 
 A lightweight, stateless WebRTC signaling microservice that routes SDP offers/answers and ICE candidates between peers. It owns no media — once signaling completes, the browser pair communicates directly P2P. Call state is tracked in Redis and persisted back to the main API so the broader platform has a consistent call history.
 
-![Demo](./assets/demo.png)
 
 ---
 
