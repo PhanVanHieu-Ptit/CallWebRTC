@@ -159,7 +159,7 @@ module.exports = (io, socket) => {
 
     // Clear timeout if callee joins the room (accepts)
     socket._callTimeout = timeout;
-  });
+  };);
 
   // ── Call acceptance ─────────────────────────────────────────────────────
   /**
@@ -197,7 +197,7 @@ module.exports = (io, socket) => {
         delete callerSocket._callTimeout;
       }
     }
-  });
+  };);
 
   // ── Call rejection ──────────────────────────────────────────────────────
   /**
@@ -222,7 +222,7 @@ module.exports = (io, socket) => {
         delete callerSocket._callTimeout;
       }
     }
-  });
+  };);
 
   // ── Call termination ────────────────────────────────────────────────────
   /**
